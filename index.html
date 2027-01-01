@@ -257,6 +257,63 @@
         </main>
     </div>
 
+    <!-- BOTTOM-SHEET AZIONI ELEMENTO (PERSISTENTE SU +/-) -->
+    <div id="item-sheet" class="hidden fixed inset-0 z-40 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs animate-fade-in">
+        <div id="item-sheet-panel" class="w-full max-w-2xl bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 p-5 pb-safe animate-slide-up">
+            <div class="w-10 h-1.5 rounded-full bg-slate-200 mx-auto mb-4"></div>
+
+            <div class="flex items-start justify-between gap-3 mb-5">
+                <div class="min-w-0">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Azioni prodotto</p>
+                    <h3 id="item-sheet-title" class="text-lg font-bold text-slate-900 truncate">Elemento</h3>
+                </div>
+                <button
+                    type="button"
+                    id="btn-item-sheet-close"
+                    class="py-2 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex-shrink-0 transition-colors"
+                >
+                    Chiudi
+                </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2.5 mb-3">
+                <button
+                    type="button"
+                    id="btn-sheet-minus"
+                    class="flex flex-col items-center justify-center gap-1 py-4 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 font-bold transition-all"
+                    aria-label="Diminuisci quantità"
+                >
+                    <i data-lucide="minus" class="w-6 h-6"></i>
+                    <span class="text-xs font-semibold">Diminuisci</span>
+                </button>
+
+                <div class="flex flex-col items-center justify-center py-4 px-3 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-900">
+                    <span class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Quantità</span>
+                    <span id="item-sheet-qty" class="text-2xl font-bold leading-tight">1</span>
+                </div>
+
+                <button
+                    type="button"
+                    id="btn-sheet-plus"
+                    class="flex flex-col items-center justify-center gap-1 py-4 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold shadow-sm transition-all"
+                    aria-label="Aumenta quantità"
+                >
+                    <i data-lucide="plus" class="w-6 h-6"></i>
+                    <span class="text-xs font-semibold">Aumenta</span>
+                </button>
+            </div>
+
+            <button
+                type="button"
+                id="btn-sheet-delete"
+                class="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-[0.99] text-rose-700 font-semibold text-sm transition-all"
+            >
+                <i data-lucide="trash-2" class="w-4.5 h-4.5"></i>
+                Elimina prodotto
+            </button>
+        </div>
+    </div>
+
     <!-- MODALE DI CONFERMA PERSONALIZZATA -->
     <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
         <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 animate-slide-up">
@@ -350,6 +407,7 @@
 
         let currentUser = null;
         let currentListId = null;
+        let activeSheetItemId = null;
         let allLists = [];
         let allItems = [];
         let productHistory = [];
@@ -358,6 +416,32 @@
         let unsubHistory = null;
         let confirmCallback = null;
         let cancelCallback = null;
+        let wakeLock = null;
+
+        async function requestWakeLock() {
+            if (!currentListId || document.visibilityState !== 'visible') return;
+            if (!('wakeLock' in navigator)) return;
+            if (wakeLock) return;
+            try {
+                wakeLock = await navigator.wakeLock.request('screen');
+                wakeLock.addEventListener('release', () => {
+                    wakeLock = null;
+                });
+            } catch (err) {
+                console.warn('Wake Lock non attivo:', err.name, err.message);
+            }
+        }
+
+        async function releaseWakeLock() {
+            if (!wakeLock) return;
+            try {
+                await wakeLock.release();
+            } catch (err) {
+                console.warn('Errore rilascio Wake Lock:', err.name, err.message);
+            } finally {
+                wakeLock = null;
+            }
+        }
 
         const loadingScreen = document.getElementById('loading-screen');
         const loginScreen = document.getElementById('login-screen');
@@ -398,6 +482,14 @@
         const quickChipsBar = document.getElementById('quick-chips-bar');
         const quickChipsContainer = document.getElementById('quick-chips-container');
 
+        const itemSheet = document.getElementById('item-sheet');
+        const itemSheetTitle = document.getElementById('item-sheet-title');
+        const itemSheetQty = document.getElementById('item-sheet-qty');
+        const btnItemSheetClose = document.getElementById('btn-item-sheet-close');
+        const btnSheetMinus = document.getElementById('btn-sheet-minus');
+        const btnSheetPlus = document.getElementById('btn-sheet-plus');
+        const btnSheetDelete = document.getElementById('btn-sheet-delete');
+
         const confirmModal = document.getElementById('confirm-modal');
         const confirmIconWrap = document.getElementById('confirm-icon-wrap');
         const confirmTitle = document.getElementById('confirm-title');
@@ -420,6 +512,61 @@
 
         window.addEventListener('online', () => setSyncStatus(true, 'Sincronizzato'));
         window.addEventListener('offline', () => setSyncStatus(false, 'Offline (in attesa di rete)'));
+
+        function openItemSheet(itemId) {
+            const item = allItems.find(i => i.id === itemId);
+            if (!item) return;
+            activeSheetItemId = itemId;
+            syncItemSheetView();
+            itemSheet.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeItemSheet() {
+            itemSheet.classList.add('hidden');
+            activeSheetItemId = null;
+        }
+
+        function syncItemSheetView() {
+            if (!activeSheetItemId) return;
+            const item = allItems.find(i => i.id === activeSheetItemId);
+            if (!item) {
+                closeItemSheet();
+                return;
+            }
+            itemSheetTitle.textContent = item.name;
+            itemSheetQty.textContent = String(normalizeQuantity(item.quantity));
+        }
+
+        btnItemSheetClose.addEventListener('click', closeItemSheet);
+        itemSheet.addEventListener('click', (e) => {
+            if (e.target === itemSheet) closeItemSheet();
+        });
+
+        btnSheetMinus.addEventListener('click', () => {
+            if (activeSheetItemId) requestQuantityChange(activeSheetItemId, -1);
+        });
+
+        btnSheetPlus.addEventListener('click', () => {
+            if (activeSheetItemId) requestQuantityChange(activeSheetItemId, 1);
+        });
+
+        btnSheetDelete.addEventListener('click', () => {
+            if (!activeSheetItemId) return;
+            const id = activeSheetItemId;
+            requestDeleteItem(id, { closeSheetOnDelete: true });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!confirmModal.classList.contains('hidden')) {
+                btnConfirmCancel.click();
+                return;
+            }
+            if (!itemSheet.classList.contains('hidden')) {
+                closeItemSheet();
+            }
+        });
 
         function openConfirmModal(title, message, onConfirm, options = {}) {
             const { okLabel = 'Conferma', variant = 'danger', onCancel = null } = options;
@@ -496,6 +643,8 @@
                 'Vuoi uscire?',
                 'Potrai rientrare in qualsiasi momento con il tuo account Google.',
                 async () => {
+                    closeItemSheet();
+                    await releaseWakeLock();
                     await signOut(auth);
                     currentListId = null;
                 },
@@ -520,6 +669,9 @@
                 lucide.createIcons();
             } else {
                 currentUser = null;
+                currentListId = null;
+                closeItemSheet();
+                await releaseWakeLock();
                 stopRealtimeListeners();
                 appContainer.classList.add('hidden');
                 loginScreen.classList.remove('hidden');
@@ -563,6 +715,7 @@
                     renderListDetail();
                     renderQuickChips();
                 }
+                syncItemSheetView();
                 setSyncStatus(navigator.onLine, navigator.onLine ? 'Sincronizzato' : 'Offline');
             }, (err) => {
                 console.error("Errore lettura voci:", err);
@@ -592,6 +745,8 @@
 
         function showDashboard() {
             currentListId = null;
+            closeItemSheet();
+            releaseWakeLock();
             viewListDetail.classList.add('hidden');
             viewDashboard.classList.remove('hidden');
             btnBack.classList.add('hidden');
@@ -605,6 +760,7 @@
             const list = allLists.find(l => l.id === listId);
             if (!list) return;
             currentListId = listId;
+            closeItemSheet();
             viewDashboard.classList.add('hidden');
             viewListDetail.classList.remove('hidden');
             btnBack.classList.remove('hidden');
@@ -615,6 +771,7 @@
             autocompleteDropdown.classList.add('hidden');
             renderListDetail();
             renderQuickChips();
+            requestWakeLock();
             lucide.createIcons();
         }
 
@@ -738,38 +895,18 @@
                                 <span class="text-base font-medium text-slate-900 truncate">${escapeHtml(item.name)}</span>
                             </button>
 
-                            <div class="flex items-center gap-1 pr-1.5 flex-shrink-0">
-                                <button
-                                    type="button"
-                                    data-qty-delta="-1"
-                                    data-item-id="${escapeAttr(item.id)}"
-                                    class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold flex items-center justify-center transition-all"
-                                    title="Diminuisci quantità"
-                                    aria-label="Diminuisci quantità"
-                                >
-                                    <i data-lucide="minus" class="w-4 h-4"></i>
-                                </button>
-                                <span class="min-w-[1.75rem] text-center text-sm font-bold text-slate-800 select-none">${qty}</span>
-                                <button
-                                    type="button"
-                                    data-qty-delta="1"
-                                    data-item-id="${escapeAttr(item.id)}"
-                                    class="w-8 h-8 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 font-bold flex items-center justify-center transition-all"
-                                    title="Aumenta quantità"
-                                    aria-label="Aumenta quantità"
-                                >
-                                    <i data-lucide="plus" class="w-4 h-4"></i>
-                                </button>
-                            </div>
+                            <span class="mr-1 px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 select-none flex-shrink-0">
+                                ${qty}
+                            </span>
 
                             <button
                                 type="button"
-                                data-delete-item="${escapeAttr(item.id)}"
-                                class="p-3.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 active:bg-rose-100 transition-colors border-l border-slate-100"
-                                title="Elimina prodotto"
-                                aria-label="Elimina prodotto"
+                                data-open-sheet="${escapeAttr(item.id)}"
+                                class="p-3.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors border-l border-slate-100 flex-shrink-0"
+                                title="Altre azioni"
+                                aria-label="Altre azioni"
                             >
-                                <i data-lucide="trash-2" class="w-4.5 h-4.5"></i>
+                                <i data-lucide="more-vertical" class="w-5 h-5"></i>
                             </button>
                         </div>
                     `;
@@ -789,13 +926,21 @@
                                 <div class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center flex-shrink-0">
                                     <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
                                 </div>
-                                <div class="min-w-0 flex-1">
-                                    <span class="text-sm font-medium text-slate-500 line-through truncate block">${escapeHtml(item.name)}</span>
-                                    <span class="text-[11px] text-slate-400">Qty ${qty}</span>
-                                </div>
+                                <span class="text-sm font-medium text-slate-500 line-through truncate">${escapeHtml(item.name)}</span>
                             </button>
-                            <button data-delete-item="${escapeAttr(item.id)}" class="p-3.5 text-slate-400 hover:text-rose-600 transition-colors" title="Elimina prodotto" aria-label="Elimina prodotto">
-                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+
+                            <span class="mr-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-200/80 text-slate-600 select-none flex-shrink-0">
+                                ${qty}
+                            </span>
+
+                            <button
+                                type="button"
+                                data-open-sheet="${escapeAttr(item.id)}"
+                                class="p-3.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors flex-shrink-0"
+                                title="Altre azioni"
+                                aria-label="Altre azioni"
+                            >
+                                <i data-lucide="more-vertical" class="w-5 h-5"></i>
                             </button>
                         </div>
                     `;
@@ -806,17 +951,10 @@
                 btn.addEventListener('click', () => toggleItem(btn.dataset.toggleItem));
             });
 
-            viewListDetail.querySelectorAll('[data-qty-delta]').forEach(btn => {
+            viewListDetail.querySelectorAll('[data-open-sheet]').forEach(btn => {
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    requestQuantityChange(btn.dataset.itemId, Number(btn.dataset.qtyDelta));
-                });
-            });
-
-            viewListDetail.querySelectorAll('[data-delete-item]').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    requestDeleteItem(btn.dataset.deleteItem);
+                    openItemSheet(btn.dataset.openSheet);
                 });
             });
 
@@ -836,6 +974,7 @@
                     'La quantità è arrivata a 0. Se annulli, la quantità verrà riportata a 1.',
                     async () => {
                         await deleteItem(itemId);
+                        if (activeSheetItemId === itemId) closeItemSheet();
                         showToast('Prodotto eliminato');
                     },
                     {
@@ -847,6 +986,7 @@
                                     quantity: 1,
                                     updatedAtMs: Date.now()
                                 });
+                                if (activeSheetItemId === itemId) itemSheetQty.textContent = '1';
                                 showToast('Quantità riportata a 1');
                             } catch (err) {
                                 console.error("Errore ripristino quantità:", err);
@@ -856,6 +996,10 @@
                     }
                 );
                 return;
+            }
+
+            if (activeSheetItemId === itemId) {
+                itemSheetQty.textContent = String(nextQty);
             }
 
             try {
@@ -869,7 +1013,7 @@
             }
         }
 
-        function requestDeleteItem(itemId) {
+        function requestDeleteItem(itemId, { closeSheetOnDelete = false } = {}) {
             const item = allItems.find(i => i.id === itemId);
             if (!item) return;
 
@@ -878,6 +1022,9 @@
                 'Il prodotto verrà rimosso definitivamente dalla lista.',
                 async () => {
                     await deleteItem(itemId);
+                    if (closeSheetOnDelete || activeSheetItemId === itemId) {
+                        closeItemSheet();
+                    }
                     showToast('Prodotto eliminato');
                 },
                 { okLabel: 'Elimina', variant: 'danger' }
@@ -974,6 +1121,7 @@
                 async () => {
                     try {
                         await Promise.all(doneItems.map(item => deleteDoc(doc(itemsCol(), item.id))));
+                        closeItemSheet();
                         showToast('Articoli presi rimossi');
                     } catch (err) {
                         console.error("Errore svuotamento presi:", err);
@@ -1121,6 +1269,17 @@
         document.addEventListener('click', (e) => {
             if (!formNewItem.contains(e.target) && !autocompleteDropdown.contains(e.target)) {
                 autocompleteDropdown.classList.add('hidden');
+            }
+            if (currentListId && !wakeLock && document.visibilityState === 'visible') {
+                requestWakeLock();
+            }
+        }, { passive: true });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                if (currentListId) requestWakeLock();
+            } else {
+                releaseWakeLock();
             }
         });
 
