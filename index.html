@@ -884,6 +884,24 @@
             );
         }
 
+        function requestDeleteHistoryItem(historyId, itemName) {
+            openConfirmModal(
+                `Rimuovere "${itemName}" dai suggerimenti?`,
+                'Verrà tolto dalla cronologia condivisa e dalle chip rapide.',
+                async () => {
+                    try {
+                        await deleteDoc(doc(historyCol(), historyId));
+                        autocompleteDropdown.classList.add('hidden');
+                        showToast('Suggerimento rimosso');
+                    } catch (err) {
+                        console.error("Errore rimozione suggerimento:", err);
+                        showToast('Errore durante la rimozione');
+                    }
+                },
+                { okLabel: 'Rimuovi', variant: 'danger' }
+            );
+        }
+
         async function addItem(rawName) {
             if (!currentUser || !currentListId) return;
             const name = rawName.trim();
@@ -992,18 +1010,37 @@
 
             quickChipsBar.classList.remove('hidden');
             quickChipsContainer.innerHTML = suggestions.map(s => `
-                <button
-                    type="button"
-                    data-quick-add="${escapeAttr(s.name)}"
-                    class="flex-shrink-0 inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-800 border border-emerald-200/80 text-xs font-semibold px-3 py-1.5 rounded-full transition-all"
-                >
-                    <i data-lucide="plus" class="w-3 h-3"></i>
-                    ${escapeHtml(s.name)}
-                </button>
+                <div class="flex-shrink-0 inline-flex items-center bg-emerald-50 border border-emerald-200/80 rounded-full overflow-hidden">
+                    <button
+                        type="button"
+                        data-quick-add="${escapeAttr(s.name)}"
+                        class="inline-flex items-center gap-1 hover:bg-emerald-100 active:scale-95 text-emerald-800 text-xs font-semibold pl-3 pr-1.5 py-1.5 transition-all"
+                    >
+                        <i data-lucide="plus" class="w-3 h-3"></i>
+                        ${escapeHtml(s.name)}
+                    </button>
+                    <button
+                        type="button"
+                        data-delete-history="${escapeAttr(s.id)}"
+                        data-history-name="${escapeAttr(s.name)}"
+                        class="pr-2.5 pl-1 py-1.5 text-emerald-600/70 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="Rimuovi dai suggerimenti"
+                        aria-label="Rimuovi dai suggerimenti"
+                    >
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                </div>
             `).join('');
 
             quickChipsContainer.querySelectorAll('[data-quick-add]').forEach(chip => {
                 chip.addEventListener('click', () => addItem(chip.dataset.quickAdd));
+            });
+
+            quickChipsContainer.querySelectorAll('[data-delete-history]').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    requestDeleteHistoryItem(btn.dataset.deleteHistory, btn.dataset.historyName);
+                });
             });
 
             lucide.createIcons();
@@ -1027,23 +1064,42 @@
 
             autocompleteDropdown.classList.remove('hidden');
             autocompleteDropdown.innerHTML = matches.map(m => `
-                <button
-                    type="button"
-                    data-suggest-add="${escapeAttr(m.name)}"
-                    class="w-full px-4 py-3 text-left flex items-center justify-between hover:bg-emerald-50 active:bg-emerald-100 transition-colors"
-                >
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <i data-lucide="history" class="w-4 h-4 text-slate-400 flex-shrink-0"></i>
-                        <span class="text-sm font-medium text-slate-800 truncate">${escapeHtml(m.name)}</span>
-                    </div>
-                    <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full flex-shrink-0">
-                        Aggiungi
-                    </span>
-                </button>
+                <div class="w-full flex items-center justify-between hover:bg-emerald-50/70 transition-colors">
+                    <button
+                        type="button"
+                        data-suggest-add="${escapeAttr(m.name)}"
+                        class="flex-1 px-4 py-3 text-left flex items-center justify-between min-w-0"
+                    >
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <i data-lucide="history" class="w-4 h-4 text-slate-400 flex-shrink-0"></i>
+                            <span class="text-sm font-medium text-slate-800 truncate">${escapeHtml(m.name)}</span>
+                        </div>
+                        <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full flex-shrink-0">
+                            Aggiungi
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        data-delete-history="${escapeAttr(m.id)}"
+                        data-history-name="${escapeAttr(m.name)}"
+                        class="p-3 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors border-l border-slate-100"
+                        title="Rimuovi dai suggerimenti"
+                        aria-label="Rimuovi dai suggerimenti"
+                    >
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
             `).join('');
 
             autocompleteDropdown.querySelectorAll('[data-suggest-add]').forEach(btn => {
                 btn.addEventListener('click', () => addItem(btn.dataset.suggestAdd));
+            });
+
+            autocompleteDropdown.querySelectorAll('[data-delete-history]').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    requestDeleteHistoryItem(btn.dataset.deleteHistory, btn.dataset.historyName);
+                });
             });
 
             lucide.createIcons();
