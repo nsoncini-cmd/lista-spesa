@@ -257,6 +257,73 @@
         </main>
     </div>
 
+    <!-- BOTTOM-SHEET AZIONI LISTA (3 PUNTINI IN DASHBOARD) -->
+    <div id="list-sheet" class="hidden fixed inset-0 z-40 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs animate-fade-in">
+        <div id="list-sheet-panel" class="w-full max-w-2xl bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 p-5 pb-safe animate-slide-up">
+            <div class="w-10 h-1.5 rounded-full bg-slate-200 mx-auto mb-4"></div>
+
+            <div class="flex items-start justify-between gap-3 mb-5">
+                <div class="min-w-0">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Azioni lista</p>
+                    <h3 id="list-sheet-title" class="text-lg font-bold text-slate-900 truncate">Lista</h3>
+                </div>
+                <button
+                    type="button"
+                    id="btn-list-sheet-close"
+                    class="py-2 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex-shrink-0 transition-colors"
+                >
+                    Chiudi
+                </button>
+            </div>
+
+            <div class="space-y-2.5">
+                <button
+                    type="button"
+                    id="btn-list-sheet-rename"
+                    class="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.99] text-emerald-800 font-semibold text-sm transition-all"
+                >
+                    <i data-lucide="pencil" class="w-4.5 h-4.5"></i>
+                    Rinomina lista
+                </button>
+
+                <button
+                    type="button"
+                    id="btn-list-sheet-delete"
+                    class="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-[0.99] text-rose-700 font-semibold text-sm transition-all"
+                >
+                    <i data-lucide="trash-2" class="w-4.5 h-4.5"></i>
+                    Elimina lista
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALE RINOMINA LISTA -->
+    <div id="rename-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
+        <form id="form-rename-list" class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 animate-slide-up">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+                <i data-lucide="pencil" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 mb-1.5">Rinomina lista</h3>
+            <p class="text-sm text-slate-500 mb-4">Inserisci il nuovo nome per questa lista condivisa.</p>
+            <input
+                type="text"
+                id="input-rename-list"
+                maxlength="40"
+                required
+                class="w-full bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-2xl py-3 px-4 text-base text-slate-900 outline-none transition-all mb-6"
+            >
+            <div class="flex gap-3">
+                <button type="button" id="btn-rename-cancel" class="flex-1 py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition-colors">
+                    Annulla
+                </button>
+                <button type="submit" id="btn-rename-ok" class="flex-1 py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition-colors">
+                    Salva
+                </button>
+            </div>
+        </form>
+    </div>
+
     <!-- BOTTOM-SHEET AZIONI ELEMENTO (PERSISTENTE SU +/-) -->
     <div id="item-sheet" class="hidden fixed inset-0 z-40 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs animate-fade-in">
         <div id="item-sheet-panel" class="w-full max-w-2xl bg-white rounded-t-3xl shadow-2xl border-t border-slate-100 p-5 pb-safe animate-slide-up">
@@ -407,6 +474,8 @@
 
         let currentUser = null;
         let currentListId = null;
+        let activeSheetListId = null;
+        let renamingListId = null;
         let activeSheetItemId = null;
         let allLists = [];
         let allItems = [];
@@ -467,6 +536,17 @@
         const listsCount = document.getElementById('lists-count');
         const emptyListsState = document.getElementById('empty-lists-state');
 
+        const listSheet = document.getElementById('list-sheet');
+        const listSheetTitle = document.getElementById('list-sheet-title');
+        const btnListSheetClose = document.getElementById('btn-list-sheet-close');
+        const btnListSheetRename = document.getElementById('btn-list-sheet-rename');
+        const btnListSheetDelete = document.getElementById('btn-list-sheet-delete');
+
+        const renameModal = document.getElementById('rename-modal');
+        const formRenameList = document.getElementById('form-rename-list');
+        const inputRenameList = document.getElementById('input-rename-list');
+        const btnRenameCancel = document.getElementById('btn-rename-cancel');
+
         const itemsTodoContainer = document.getElementById('items-todo-container');
         const itemsDoneContainer = document.getElementById('items-done-container');
         const sectionDone = document.getElementById('section-done');
@@ -512,6 +592,101 @@
 
         window.addEventListener('online', () => setSyncStatus(true, 'Sincronizzato'));
         window.addEventListener('offline', () => setSyncStatus(false, 'Offline (in attesa di rete)'));
+
+        function openListSheet(listId) {
+            const list = allLists.find(l => l.id === listId);
+            if (!list) return;
+            activeSheetListId = listId;
+            listSheetTitle.textContent = list.name;
+            listSheet.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeListSheet() {
+            listSheet.classList.add('hidden');
+            activeSheetListId = null;
+        }
+
+        btnListSheetClose.addEventListener('click', closeListSheet);
+        listSheet.addEventListener('click', (e) => {
+            if (e.target === listSheet) closeListSheet();
+        });
+
+        btnListSheetRename.addEventListener('click', () => {
+            if (!activeSheetListId) return;
+            const list = allLists.find(l => l.id === activeSheetListId);
+            if (!list) {
+                closeListSheet();
+                return;
+            }
+            const id = list.id;
+            const name = list.name;
+            closeListSheet();
+            openRenameModal(id, name);
+        });
+
+        btnListSheetDelete.addEventListener('click', () => {
+            if (!activeSheetListId) return;
+            const list = allLists.find(l => l.id === activeSheetListId);
+            if (!list) {
+                closeListSheet();
+                return;
+            }
+            const id = list.id;
+            const name = list.name;
+            closeListSheet();
+            openConfirmModal(
+                `Eliminare "${name}"?`,
+                'Verranno eliminate anche tutte le voci presenti in questa lista.',
+                () => deleteList(id),
+                { okLabel: 'Elimina', variant: 'danger' }
+            );
+        });
+
+        function openRenameModal(listId, currentName) {
+            renamingListId = listId;
+            inputRenameList.value = currentName || '';
+            renameModal.classList.remove('hidden');
+            lucide.createIcons();
+            setTimeout(() => {
+                inputRenameList.focus();
+                inputRenameList.select();
+            }, 30);
+        }
+
+        function closeRenameModal() {
+            renameModal.classList.add('hidden');
+            renamingListId = null;
+        }
+
+        btnRenameCancel.addEventListener('click', closeRenameModal);
+        renameModal.addEventListener('click', (e) => {
+            if (e.target === renameModal) closeRenameModal();
+        });
+
+        formRenameList.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser || !renamingListId) return;
+            const nextName = inputRenameList.value.trim();
+            if (!nextName) return;
+
+            const targetId = renamingListId;
+            closeRenameModal();
+
+            try {
+                await updateDoc(doc(listsCol(), targetId), {
+                    name: nextName,
+                    updatedAtMs: Date.now()
+                });
+                if (currentListId === targetId) {
+                    headerTitle.textContent = nextName;
+                }
+                showToast('Lista rinominata');
+            } catch (err) {
+                console.error("Errore rinomina lista:", err);
+                showToast('Errore durante la rinomina');
+            }
+        });
 
         function openItemSheet(itemId) {
             const item = allItems.find(i => i.id === itemId);
@@ -561,6 +736,14 @@
             if (e.key !== 'Escape') return;
             if (!confirmModal.classList.contains('hidden')) {
                 btnConfirmCancel.click();
+                return;
+            }
+            if (!renameModal.classList.contains('hidden')) {
+                closeRenameModal();
+                return;
+            }
+            if (!listSheet.classList.contains('hidden')) {
+                closeListSheet();
                 return;
             }
             if (!itemSheet.classList.contains('hidden')) {
@@ -643,6 +826,8 @@
                 'Vuoi uscire?',
                 'Potrai rientrare in qualsiasi momento con il tuo account Google.',
                 async () => {
+                    closeListSheet();
+                    closeRenameModal();
                     closeItemSheet();
                     await releaseWakeLock();
                     await signOut(auth);
@@ -670,6 +855,8 @@
             } else {
                 currentUser = null;
                 currentListId = null;
+                closeListSheet();
+                closeRenameModal();
                 closeItemSheet();
                 await releaseWakeLock();
                 stopRealtimeListeners();
@@ -698,9 +885,23 @@
                 allLists.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
                 renderDashboard();
 
-                if (currentListId && !allLists.some(l => l.id === currentListId)) {
-                    showDashboard();
-                    showToast('La lista è stata rimossa');
+                if (activeSheetListId) {
+                    const sheetList = allLists.find(l => l.id === activeSheetListId);
+                    if (!sheetList) {
+                        closeListSheet();
+                    } else if (sheetList.name) {
+                        listSheetTitle.textContent = sheetList.name;
+                    }
+                }
+
+                if (currentListId) {
+                    const activeList = allLists.find(l => l.id === currentListId);
+                    if (!activeList) {
+                        showDashboard();
+                        showToast('La lista è stata rimossa');
+                    } else if (activeList.name) {
+                        headerTitle.textContent = activeList.name;
+                    }
                 }
             }, (err) => {
                 console.error("Errore lettura liste:", err);
@@ -745,6 +946,7 @@
 
         function showDashboard() {
             currentListId = null;
+            closeListSheet();
             closeItemSheet();
             releaseWakeLock();
             viewListDetail.classList.add('hidden');
@@ -760,6 +962,7 @@
             const list = allLists.find(l => l.id === listId);
             if (!list) return;
             currentListId = listId;
+            closeListSheet();
             closeItemSheet();
             viewDashboard.classList.add('hidden');
             viewListDetail.classList.remove('hidden');
@@ -810,8 +1013,14 @@
                             </div>
                             <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 group-hover:text-emerald-500 flex-shrink-0 transition-colors"></i>
                         </button>
-                        <button data-delete-list="${escapeAttr(list.id)}" data-list-name="${escapeAttr(list.name)}" class="p-4 text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors border-l border-slate-100 self-stretch flex items-center" title="Elimina lista" aria-label="Elimina lista">
-                            <i data-lucide="trash-2" class="w-4.5 h-4.5"></i>
+                        <button
+                            type="button"
+                            data-open-list-sheet="${escapeAttr(list.id)}"
+                            class="p-4 text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors border-l border-slate-100 self-stretch flex items-center flex-shrink-0"
+                            title="Azioni lista"
+                            aria-label="Azioni lista"
+                        >
+                            <i data-lucide="more-vertical" class="w-5 h-5"></i>
                         </button>
                     </div>
                 `;
@@ -821,17 +1030,10 @@
                 btn.addEventListener('click', () => openList(btn.dataset.openList));
             });
 
-            listsContainer.querySelectorAll('[data-delete-list]').forEach(btn => {
+            listsContainer.querySelectorAll('[data-open-list-sheet]').forEach(btn => {
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const id = btn.dataset.deleteList;
-                    const name = btn.dataset.listName;
-                    openConfirmModal(
-                        `Eliminare "${name}"?`,
-                        'Verranno eliminate anche tutte le voci presenti in questa lista.',
-                        () => deleteList(id),
-                        { okLabel: 'Elimina', variant: 'danger' }
-                    );
+                    openListSheet(btn.dataset.openListSheet);
                 });
             });
 
